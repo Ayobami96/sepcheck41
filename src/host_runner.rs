@@ -21,6 +21,18 @@ pub enum CheckStatus {
     ExecutionError,
 }
 
+impl std::fmt::Display for CheckStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Pass => "PASS",
+            Self::Fail => "FAIL",
+            Self::Unsupported => "UNSUPPORTED",
+            Self::Inconclusive => "INCONCLUSIVE",
+            Self::ExecutionError => "EXECUTION_ERROR",
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum OverallVerdict {
@@ -29,6 +41,18 @@ pub enum OverallVerdict {
     PartialVerification,
     Inconclusive,
     ExecutionError,
+}
+
+impl std::fmt::Display for OverallVerdict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::BehaviorPass => "BEHAVIOR_PASS",
+            Self::BehaviorFail => "BEHAVIOR_FAIL",
+            Self::PartialVerification => "PARTIAL_VERIFICATION",
+            Self::Inconclusive => "INCONCLUSIVE",
+            Self::ExecutionError => "EXECUTION_ERROR",
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1514,6 +1538,33 @@ impl SorobanHostRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_and_verdict_display_match_serialized_json_for_every_variant() {
+        for (status, expected) in [
+            (CheckStatus::Pass, "PASS"),
+            (CheckStatus::Fail, "FAIL"),
+            (CheckStatus::Unsupported, "UNSUPPORTED"),
+            (CheckStatus::Inconclusive, "INCONCLUSIVE"),
+            (CheckStatus::ExecutionError, "EXECUTION_ERROR"),
+        ] {
+            let json = serde_json::to_value(status).unwrap();
+            assert_eq!(status.to_string(), expected);
+            assert_eq!(status.to_string(), json.as_str().unwrap());
+        }
+
+        for (verdict, expected) in [
+            (OverallVerdict::BehaviorPass, "BEHAVIOR_PASS"),
+            (OverallVerdict::BehaviorFail, "BEHAVIOR_FAIL"),
+            (OverallVerdict::PartialVerification, "PARTIAL_VERIFICATION"),
+            (OverallVerdict::Inconclusive, "INCONCLUSIVE"),
+            (OverallVerdict::ExecutionError, "EXECUTION_ERROR"),
+        ] {
+            let json = serde_json::to_value(verdict).unwrap();
+            assert_eq!(verdict.to_string(), expected);
+            assert_eq!(verdict.to_string(), json.as_str().unwrap());
+        }
+    }
 
     #[test]
     fn rejects_unrelated_errors_as_auth_evidence() {
