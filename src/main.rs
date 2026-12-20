@@ -109,6 +109,7 @@ fn parse_opts(
     let mut out_seen = false;
     let mut wasm_seen = false;
     let mut defective_seen = false;
+    let mut quiet_seen = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -172,6 +173,10 @@ fn parse_opts(
                 i += 2;
             }
             "--quiet" | "-q" => {
+                if quiet_seen {
+                    return Err("duplicate option: --quiet".to_string());
+                }
+                quiet_seen = true;
                 quiet = true;
                 i += 1;
             }
@@ -868,5 +873,15 @@ mod cli_opt_tests {
         assert_eq!(opts.out_path, Some("report.json"));
         assert_eq!(opts.wasm_path, Some("token.wasm"));
         assert!(opts.defective);
+    }
+
+    #[test]
+    fn quiet_duplicate_flags_are_rejected() {
+        let err = parse_opts(&args(&["--quiet", "--quiet"]), true, true, true).unwrap_err();
+        assert_eq!(err, "duplicate option: --quiet");
+        let err = parse_opts(&args(&["-q", "-q"]), true, true, true).unwrap_err();
+        assert_eq!(err, "duplicate option: --quiet");
+        let err = parse_opts(&args(&["-q", "--quiet"]), true, true, true).unwrap_err();
+        assert_eq!(err, "duplicate option: --quiet");
     }
 }

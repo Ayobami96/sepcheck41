@@ -42,11 +42,13 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "input_count", "input_types"],
+        "additionalProperties": false,
+        "required": ["name", "input_count", "input_types", "output_types"],
         "properties": {
           "name": { "type": "string" },
           "input_count": { "type": "integer", "minimum": 0 },
-          "input_types": { "type": "array", "items": { "type": "string" } }
+          "input_types": { "type": "array", "items": { "type": "string" } },
+          "output_types": { "type": "array", "items": { "type": "string" } }
         }
       }
     },
