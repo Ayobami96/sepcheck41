@@ -51,6 +51,18 @@ pub enum WasmVerificationVerdict {
     ExecutionError,
 }
 
+impl std::fmt::Display for WasmVerificationVerdict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InterfaceValid => "INTERFACE_VALID",
+            Self::InterfaceInvalid => "INTERFACE_INVALID",
+            Self::PartialVerification => "PARTIAL_VERIFICATION",
+            Self::Inconclusive => "INCONCLUSIVE",
+            Self::ExecutionError => "EXECUTION_ERROR",
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParsedSpecFunction {
     pub name: String,
@@ -555,6 +567,20 @@ pub fn inspect_external_wasm_bytes(label: &str, wasm_bytes: &[u8]) -> WasmInspec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verdict_display_matches_serialized_json_for_every_variant() {
+        for verdict in [
+            WasmVerificationVerdict::InterfaceValid,
+            WasmVerificationVerdict::InterfaceInvalid,
+            WasmVerificationVerdict::PartialVerification,
+            WasmVerificationVerdict::Inconclusive,
+            WasmVerificationVerdict::ExecutionError,
+        ] {
+            let json = serde_json::to_value(verdict).unwrap();
+            assert_eq!(verdict.to_string(), json.as_str().unwrap());
+        }
+    }
 
     #[test]
     fn wasm_sarif_reports_valid_and_malformed_modules() {
