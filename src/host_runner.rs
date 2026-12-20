@@ -85,6 +85,26 @@ impl HostCheckOutcome {
         }
     }
 
+    pub fn inconclusive(requirement_id: &str, spec_ref: &str, detail: impl Into<String>) -> Self {
+        Self {
+            requirement_id: requirement_id.to_string(),
+            spec_ref: spec_ref.to_string(),
+            status: CheckStatus::Inconclusive,
+            passed: false,
+            detail: detail.into(),
+        }
+    }
+
+    pub fn unsupported(requirement_id: &str, spec_ref: &str, detail: impl Into<String>) -> Self {
+        Self {
+            requirement_id: requirement_id.to_string(),
+            spec_ref: spec_ref.to_string(),
+            status: CheckStatus::Unsupported,
+            passed: false,
+            detail: detail.into(),
+        }
+    }
+
     fn event_error(
         requirement_id: &str,
         spec_ref: &str,
@@ -1564,6 +1584,31 @@ mod tests {
             assert_eq!(verdict.to_string(), expected);
             assert_eq!(verdict.to_string(), json.as_str().unwrap());
         }
+    }
+
+    #[test]
+    fn inconclusive_and_unsupported_constructors_set_all_fields() {
+        let inconclusive = HostCheckOutcome::inconclusive(
+            "SEP41-INCONCLUSIVE",
+            "SEP-41#balance",
+            "probe could not complete",
+        );
+        assert_eq!(inconclusive.status, CheckStatus::Inconclusive);
+        assert!(!inconclusive.passed);
+        assert_eq!(inconclusive.requirement_id, "SEP41-INCONCLUSIVE");
+        assert_eq!(inconclusive.spec_ref, "SEP-41#balance");
+        assert_eq!(inconclusive.detail, "probe could not complete");
+
+        let unsupported = HostCheckOutcome::unsupported(
+            "SEP41-UNSUPPORTED",
+            "SEP-41#transfer",
+            String::from("host does not support this case"),
+        );
+        assert_eq!(unsupported.status, CheckStatus::Unsupported);
+        assert!(!unsupported.passed);
+        assert_eq!(unsupported.requirement_id, "SEP41-UNSUPPORTED");
+        assert_eq!(unsupported.spec_ref, "SEP-41#transfer");
+        assert_eq!(unsupported.detail, "host does not support this case");
     }
 
     #[test]
