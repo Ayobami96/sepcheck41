@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SacParityMatrix",
   "type": "object",
+  "additionalProperties": false,
   "required": ["custom_target", "entries"],
   "properties": {
     "custom_target": { "type": "string" },
@@ -9,6 +10,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["scenario", "sac_outcome", "custom_outcome", "sac_succeeded", "custom_token_succeeded", "diverged", "expectation", "status", "detail"],
         "properties": {
           "scenario": { "type": "string" },
@@ -33,7 +35,28 @@
       "oneOf": [
         { "const": "SUCCEEDED" },
         { "type": "object", "required": ["REJECTED"], "properties": { "REJECTED": { "type": "string" } } },
-        { "type": "object", "required": ["EXPIRED_ALLOWANCE_SPENT"] },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["EXPIRED_ALLOWANCE_SPENT"],
+          "properties": {
+            "EXPIRED_ALLOWANCE_SPENT": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["expiration_ledger", "spend_ledger", "reported_allowance", "amount", "sender_before", "sender_after", "recipient_before", "recipient_after"],
+              "properties": {
+                "expiration_ledger": { "type": "integer", "minimum": 0 },
+                "spend_ledger": { "type": "integer", "minimum": 0 },
+                "reported_allowance": { "type": "integer" },
+                "amount": { "type": "integer" },
+                "sender_before": { "type": "integer" },
+                "sender_after": { "type": "integer" },
+                "recipient_before": { "type": "integer" },
+                "recipient_after": { "type": "integer" }
+              }
+            }
+          }
+        },
         { "const": "MISSING" },
         { "type": "object", "required": ["EXECUTION_ERROR"], "properties": { "EXECUTION_ERROR": { "type": "string" } } }
       ]

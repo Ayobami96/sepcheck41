@@ -90,6 +90,59 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn mock_token_state_initializes_expected_defaults() {
+        let state = super::MockTokenState::new("Test", "TST", 7);
+
+        assert_eq!(state.current_ledger, 1000);
+        assert_eq!(state.total_supply, 0);
+        assert!(state.balances.is_empty());
+        assert!(state.allowances.is_empty());
+        assert!(state.emitted_events.is_empty());
+
+        let metadata = state.metadata.as_ref().unwrap();
+        assert_eq!(metadata.name, "Test");
+        assert_eq!(metadata.symbol, "TST");
+        assert_eq!(metadata.decimal, 7);
+    }
+
+    #[test]
+    fn mint_updates_balance_and_total_supply_for_positive_amounts() {
+        let mut state = super::MockTokenState::new("Test", "TST", 7);
+
+        state.mint("alice", 25);
+        state.mint("alice", 10);
+        state.mint("bob", 7);
+
+        assert_eq!(state.balances.get("alice"), Some(&35));
+        assert_eq!(state.balances.get("bob"), Some(&7));
+        assert_eq!(state.total_supply, 42);
+    }
+
+    #[test]
+    fn mint_ignores_zero_and_negative_amounts() {
+        let mut state = super::MockTokenState::new("Test", "TST", 7);
+
+        state.mint("alice", 0);
+        state.mint("bob", -1);
+        state.mint("carol", -100);
+
+        assert!(state.balances.is_empty());
+        assert_eq!(state.total_supply, 0);
+    }
+
+    #[test]
+    fn total_balance_sum_sums_all_accounts_and_is_zero_when_empty() {
+        let mut state = super::MockTokenState::new("Test", "TST", 7);
+        assert_eq!(state.total_balance_sum(), 0);
+
+        state.mint("alice", 10);
+        state.mint("bob", 25);
+        state.mint("carol", 5);
+
+        assert_eq!(state.total_balance_sum(), 40);
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

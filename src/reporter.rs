@@ -1,3 +1,6 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TokenScorecard {
     pub token_symbol: String,
     pub total_tests: usize,
@@ -25,6 +28,10 @@ impl TokenScorecard {
             failed_tests: failed,
             conformance_rate_pct: rate,
         }
+    }
+
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
     }
 
     pub fn to_csv(&self) -> String {
@@ -83,5 +90,26 @@ mod tests {
         assert!(scorecard.to_csv().contains("FULL,3,3,0,100.00"));
         let badge = scorecard.to_badge_markdown();
         assert!(badge.contains("SEP--41-passing-brightgreen"));
+    }
+
+    #[test]
+    fn can_serialize_to_json() {
+        let scorecard = TokenScorecard::new("JSONTEST", 2, 1, 1);
+        let json = scorecard.to_json().unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(value["token_symbol"], "JSONTEST");
+        assert_eq!(value["total_tests"], 2);
+        assert_eq!(value["passed_tests"], 1);
+        assert_eq!(value["failed_tests"], 1);
+        assert_eq!(value["conformance_rate_pct"], 50.0);
+    }
+
+    #[test]
+    fn can_round_trip_json_serialization() {
+        let scorecard = TokenScorecard::new("ROUNDTRIP", 2, 1, 1);
+        let json = scorecard.to_json().unwrap();
+        let deserialized: TokenScorecard = serde_json::from_str(&json).unwrap();
+        assert_eq!(scorecard, deserialized);
     }
 }
