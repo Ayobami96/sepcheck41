@@ -21,6 +21,18 @@ pub enum CheckStatus {
     ExecutionError,
 }
 
+impl std::fmt::Display for CheckStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Pass => "PASS",
+            Self::Fail => "FAIL",
+            Self::Unsupported => "UNSUPPORTED",
+            Self::Inconclusive => "INCONCLUSIVE",
+            Self::ExecutionError => "EXECUTION_ERROR",
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum OverallVerdict {
@@ -29,6 +41,18 @@ pub enum OverallVerdict {
     PartialVerification,
     Inconclusive,
     ExecutionError,
+}
+
+impl std::fmt::Display for OverallVerdict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::BehaviorPass => "BEHAVIOR_PASS",
+            Self::BehaviorFail => "BEHAVIOR_FAIL",
+            Self::PartialVerification => "PARTIAL_VERIFICATION",
+            Self::Inconclusive => "INCONCLUSIVE",
+            Self::ExecutionError => "EXECUTION_ERROR",
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +80,26 @@ impl HostCheckOutcome {
             requirement_id: requirement_id.to_string(),
             spec_ref: spec_ref.to_string(),
             status: CheckStatus::Fail,
+            passed: false,
+            detail: detail.into(),
+        }
+    }
+
+    pub fn inconclusive(requirement_id: &str, spec_ref: &str, detail: impl Into<String>) -> Self {
+        Self {
+            requirement_id: requirement_id.to_string(),
+            spec_ref: spec_ref.to_string(),
+            status: CheckStatus::Inconclusive,
+            passed: false,
+            detail: detail.into(),
+        }
+    }
+
+    pub fn unsupported(requirement_id: &str, spec_ref: &str, detail: impl Into<String>) -> Self {
+        Self {
+            requirement_id: requirement_id.to_string(),
+            spec_ref: spec_ref.to_string(),
+            status: CheckStatus::Unsupported,
             passed: false,
             detail: detail.into(),
         }
@@ -1514,6 +1558,58 @@ impl SorobanHostRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_and_verdict_display_match_serialized_json_for_every_variant() {
+        for (status, expected) in [
+            (CheckStatus::Pass, "PASS"),
+            (CheckStatus::Fail, "FAIL"),
+            (CheckStatus::Unsupported, "UNSUPPORTED"),
+            (CheckStatus::Inconclusive, "INCONCLUSIVE"),
+            (CheckStatus::ExecutionError, "EXECUTION_ERROR"),
+        ] {
+            let json = serde_json::to_value(status).unwrap();
+            assert_eq!(status.to_string(), expected);
+            assert_eq!(status.to_string(), json.as_str().unwrap());
+        }
+
+        for (verdict, expected) in [
+            (OverallVerdict::BehaviorPass, "BEHAVIOR_PASS"),
+            (OverallVerdict::BehaviorFail, "BEHAVIOR_FAIL"),
+            (OverallVerdict::PartialVerification, "PARTIAL_VERIFICATION"),
+            (OverallVerdict::Inconclusive, "INCONCLUSIVE"),
+            (OverallVerdict::ExecutionError, "EXECUTION_ERROR"),
+        ] {
+            let json = serde_json::to_value(verdict).unwrap();
+            assert_eq!(verdict.to_string(), expected);
+            assert_eq!(verdict.to_string(), json.as_str().unwrap());
+        }
+    }
+
+    #[test]
+    fn inconclusive_and_unsupported_constructors_set_all_fields() {
+        let inconclusive = HostCheckOutcome::inconclusive(
+            "SEP41-INCONCLUSIVE",
+            "SEP-41#balance",
+            "probe could not complete",
+        );
+        assert_eq!(inconclusive.status, CheckStatus::Inconclusive);
+        assert!(!inconclusive.passed);
+        assert_eq!(inconclusive.requirement_id, "SEP41-INCONCLUSIVE");
+        assert_eq!(inconclusive.spec_ref, "SEP-41#balance");
+        assert_eq!(inconclusive.detail, "probe could not complete");
+
+        let unsupported = HostCheckOutcome::unsupported(
+            "SEP41-UNSUPPORTED",
+            "SEP-41#transfer",
+            String::from("host does not support this case"),
+        );
+        assert_eq!(unsupported.status, CheckStatus::Unsupported);
+        assert!(!unsupported.passed);
+        assert_eq!(unsupported.requirement_id, "SEP41-UNSUPPORTED");
+        assert_eq!(unsupported.spec_ref, "SEP-41#transfer");
+        assert_eq!(unsupported.detail, "host does not support this case");
+    }
 
     #[test]
     fn rejects_unrelated_errors_as_auth_evidence() {

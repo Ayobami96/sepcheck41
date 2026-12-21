@@ -771,4 +771,104 @@ mod tests {
         assert_eq!(state.total_supply, supply_before);
         assert_eq!(state.emitted_events.len(), events_before);
     }
+
+    #[test]
+    fn burn_from_error_paths_preserve_state() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+        state.current_ledger = 200;
+        state.mint("ALICE", 500);
+        TokenRunner::approve(&mut state, "ALICE", "SPENDER", 1_000, 300, true)
+            .expect("approve should succeed");
+
+        let balances_before = state.balances.clone();
+        let allowances_before = state.allowances.clone();
+        let supply_before = state.total_supply;
+        let events_before = state.emitted_events.len();
+
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", -1, true),
+            Err(TokenError::NegativeAmount(-1))
+        );
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", 50, false),
+            Err(TokenError::Unauthorized("SPENDER".to_string()))
+        );
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "NO_ALLOWANCE", "ALICE", 50, true),
+            Err(TokenError::InsufficientAllowance {
+                spender: "NO_ALLOWANCE".to_string(),
+                from: "ALICE".to_string(),
+                requested: 50,
+                allowed: 0,
+            })
+        );
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", 600, true),
+            Err(TokenError::InsufficientBalance {
+                account: "ALICE".to_string(),
+                requested: 600,
+                available: 500,
+            })
+        );
+
+        state.current_ledger = 301;
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", 10, true),
+            Err(TokenError::AllowanceExpired {
+                expiration: 300,
+                current: 301,
+            })
+        );
+
+        assert_eq!(state.balances, balances_before);
+        assert_eq!(state.allowances, allowances_before);
+        assert_eq!(state.total_supply, supply_before);
+        assert_eq!(state.emitted_events.len(), events_before);
+    }
+
+    #[test]
+    fn clawback_negative_insufficient_and_zero_amount_behavior() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+        state.current_ledger = 42;
+        state.mint("ALICE", 250);
+
+        let balances_before = state.balances.clone();
+        let supply_before = state.total_supply;
+        let events_before = state.emitted_events.len();
+
+        assert_eq!(
+            TokenRunner::clawback(&mut state, "ADMIN", "ALICE", -1, true),
+            Err(TokenError::NegativeAmount(-1))
+        );
+        assert_eq!(
+            TokenRunner::clawback(&mut state, "ADMIN", "ALICE", 300, true),
+            Err(TokenError::InsufficientBalance {
+                account: "ALICE".to_string(),
+                requested: 300,
+                available: 250,
+            })
+        );
+        assert_eq!(state.balances, balances_before);
+        assert_eq!(state.total_supply, supply_before);
+        assert_eq!(state.emitted_events.len(), events_before);
+
+        assert_eq!(
+            TokenRunner::clawback(&mut state, "ADMIN", "ALICE", 0, true),
+            Ok(())
+        );
+        assert_eq!(state.balances, balances_before);
+        assert_eq!(state.total_supply, supply_before);
+        assert_eq!(state.emitted_events.len(), events_before + 1);
+        assert_eq!(
+            state.emitted_events.last(),
+            Some(&EmittedTokenEvent {
+                ledger: 42,
+                event: TokenEventType::Clawback {
+                    admin: "ADMIN".to_string(),
+                    from: "ALICE".to_string(),
+                    amount: 0,
+                },
+            })
+        );
+    }
 }

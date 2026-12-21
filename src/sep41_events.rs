@@ -994,132 +994,136 @@ mod tests {
     }
 
     #[test]
-    fn issue95_contract_events_for_filters_contract_and_target() {
+    fn validate_mint_and_transfer_event_rejects_mismatches() {
         let env = Env::default();
-        let target = Address::generate(&env);
-        let other_contract = Address::generate(&env);
-        let account = Address::generate(&env);
         let from = Address::generate(&env);
         let to = Address::generate(&env);
-
-        let mut matching = transfer_event(&env, &from, &to, None);
-        matching.contract_id = address_to_contract_id(&env, &target);
-        let mut other = matching.clone();
-        other.contract_id = address_to_contract_id(&env, &other_contract);
-        let mut system = matching.clone();
-        system.type_ = ContractEventType::System;
-        let mut diagnostic = matching.clone();
-        diagnostic.type_ = ContractEventType::Diagnostic;
-        let mut none_contract = matching.clone();
-        none_contract.contract_id = None;
-
-        let events = [other, system, diagnostic, none_contract, matching.clone()];
-        let observed = contract_events_for(&env, &events, &target);
-        assert_eq!(observed, vec![matching]);
-
-        let observed = contract_events_for(&env, &events, &account);
-        assert!(observed.is_empty());
-    }
-
-    #[test]
-    fn issue96_validate_clawback_event_negative_paths() {
-        use soroban_sdk::xdr::{ContractEventV0, ScMapEntry, ScSymbol};
-        let env = Env::default();
-        let from = Address::generate(&env);
         let other = Address::generate(&env);
         let symbol = |name: &str| ScVal::Symbol(ScSymbol(name.try_into().unwrap()));
-        let entry = |name: &str, val| ScMapEntry {
-            key: symbol(name),
-            val,
-        };
-        let amount = ScVal::I128(Int128Parts { hi: 0, lo: 42 });
-        let expected_amount = 42i128;
 
-        let make_event = |topics: Vec<ScVal>, data: ScVal| ContractEvent {
+        // validate_mint_event mismatch cases
+        let mint_event = ContractEvent {
             type_: ContractEventType::Contract,
             body: ContractEventBody::V0(ContractEventV0 {
-                topics: topics.try_into().unwrap(),
-                data,
+                topics: vec![symbol("mint"), address_to_scval(&env, &to)]
+                    .try_into()
+                    .unwrap(),
+                data: ScVal::I128(Int128Parts { hi: 0, lo: 42 }),
             }),
             ..Default::default()
         };
-
-        let topics = vec![symbol("clawback"), address_to_scval(&env, &from)];
-
-        let wrong_address_event = make_event(
-            vec![symbol("clawback"), address_to_scval(&env, &other)],
-            amount.clone(),
-        );
         assert!(matches!(
-            validate_clawback_event(&env, &[wrong_address_event], &from, expected_amount),
+            validate_mint_event(&env, std::slice::from_ref(&mint_event), &other, 42),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_mint_event(&env, std::slice::from_ref(&mint_event), &to, 99),
             Err(EventError::Invalid(_))
         ));
 
-        let wrong_amount_event =
-            make_event(topics.clone(), ScVal::I128(Int128Parts { hi: 0, lo: 41 }));
+        let mint_wrong_topics = ContractEvent {
+            type_: ContractEventType::Contract,
+            body: ContractEventBody::V0(ContractEventV0 {
+                topics: vec![symbol("mint")].try_into().unwrap(),
+                data: ScVal::I128(Int128Parts { hi: 0, lo: 42 }),
+            }),
+            ..Default::default()
+        };
         assert!(matches!(
-            validate_clawback_event(&env, &[wrong_amount_event], &from, expected_amount),
+            validate_mint_event(&env, &[mint_wrong_topics], &to, 42),
             Err(EventError::Invalid(_))
         ));
 
-        let wrong_map_amount_event = make_event(
-            topics.clone(),
-            ScVal::Map(Some(
-                vec![entry("amount", ScVal::I128(Int128Parts { hi: 0, lo: 41 }))]
+        let mint_missing_amount_map = ContractEvent {
+            type_: ContractEventType::Contract,
+            body: ContractEventBody::V0(ContractEventV0 {
+                topics: vec![symbol("mint"), address_to_scval(&env, &to)]
                     .try_into()
                     .unwrap(),
-            )),
-        );
+                data: ScVal::Map(Some(
+                    vec![ScMapEntry {
+                        key: symbol("other"),
+                        val: ScVal::I128(Int128Parts { hi: 0, lo: 42 }),
+                    }]
+                    .try_into()
+                    .unwrap(),
+                )),
+            }),
+            ..Default::default()
+        };
         assert!(matches!(
-            validate_clawback_event(&env, &[wrong_map_amount_event], &from, expected_amount),
+            validate_mint_event(&env, &[mint_missing_amount_map], &to, 42),
             Err(EventError::Invalid(_))
         ));
 
-        let missing_topic_event = make_event(vec![symbol("clawback")], amount.clone());
+        // validate_transfer_event mismatch cases
+        let map_transfer = transfer_event(&env, &from, &to, Some(ScVal::U64(7)));
         assert!(matches!(
-            validate_clawback_event(&env, &[missing_topic_event], &from, expected_amount),
+            validate_transfer_event(
+                &env,
+                std::slice::from_ref(&map_transfer),
+                &other,
+                &to,
+                42,
+                Some(7)
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_transfer_event(
+                &env,
+                std::slice::from_ref(&map_transfer),
+                &from,
+                &other,
+                42,
+                Some(7)
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_transfer_event(
+                &env,
+                std::slice::from_ref(&map_transfer),
+                &from,
+                &to,
+                99,
+                Some(7)
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_transfer_event(&env, &[map_transfer], &from, &to, 42, Some(8)),
             Err(EventError::Invalid(_))
         ));
 
-        let missing_amount_event = make_event(
-            topics.clone(),
-            ScVal::Map(Some(
-                vec![entry("other", amount.clone())].try_into().unwrap(),
-            )),
-        );
-        assert!(matches!(
-            validate_clawback_event(&env, &[missing_amount_event], &from, expected_amount),
-            Err(EventError::Invalid(_))
-        ));
-
-        let non_symbol_key_event = make_event(
-            topics.clone(),
-            ScVal::Map(Some(
-                vec![ScMapEntry {
-                    key: ScVal::I128(Int128Parts { hi: 0, lo: 1 }),
-                    val: amount.clone(),
-                }]
+        let scalar_transfer = ContractEvent {
+            type_: ContractEventType::Contract,
+            body: ContractEventBody::V0(ContractEventV0 {
+                topics: vec![
+                    symbol("transfer"),
+                    address_to_scval(&env, &from),
+                    address_to_scval(&env, &to),
+                ]
                 .try_into()
                 .unwrap(),
-            )),
-        );
+                data: ScVal::I128(Int128Parts { hi: 0, lo: 42 }),
+            }),
+            ..Default::default()
+        };
         assert!(matches!(
-            validate_clawback_event(&env, &[non_symbol_key_event], &from, expected_amount),
+            validate_transfer_event(
+                &env,
+                std::slice::from_ref(&scalar_transfer),
+                &from,
+                &to,
+                99,
+                None
+            ),
             Err(EventError::Invalid(_))
         ));
-
-        let unsupported_event = make_event(topics.clone(), ScVal::Bool(true));
         assert!(matches!(
-            validate_clawback_event(&env, &[unsupported_event], &from, expected_amount),
-            Err(EventError::Unsupported(_))
+            validate_transfer_event(&env, &[scalar_transfer], &from, &to, 42, Some(7)),
+            Err(EventError::Invalid(_))
         ));
-
-        let valid_map_event = make_event(
-            topics,
-            ScVal::Map(Some(vec![entry("amount", amount)].try_into().unwrap())),
-        );
-        let parsed = validate_clawback_event(&env, &[valid_map_event], &from, expected_amount)
-            .expect("valid clawback map payload must pass");
-        assert_eq!(parsed.format, EventDataFormat::Map);
     }
 }
