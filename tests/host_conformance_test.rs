@@ -203,6 +203,222 @@ fn caller_setup_errors_return_structured_reports_before_mutation() {
 }
 
 #[test]
+fn validate_setup_rejects_precondition_failures_without_mutation() {
+    use sepcheck41::{
+        HostConformanceReport, OverallVerdict, ReferenceSep41Token, ReferenceSep41TokenClient,
+    };
+    use soroban_sdk::{
+        testutils::{Address as _, Ledger as _, MuxedAddress as _},
+        Address, Env, MuxedAddress,
+    };
+
+    fn assert_setup_error(report: HostConformanceReport) {
+        assert_eq!(report.verdict, OverallVerdict::ExecutionError, "{report:?}");
+        assert_eq!(report.checks.len(), 1, "{report:?}");
+        assert_eq!(
+            report.checks[0].requirement_id, "HARNESS-EXECUTION",
+            "{report:?}"
+        );
+        assert!(!report.all_passed(), "{report:?}");
+    }
+
+    fn assert_unchanged(
+        env: &Env,
+        client: &ReferenceSep41TokenClient<'_>,
+        owner: &Address,
+        recipient: &Address,
+        spender: &Address,
+        initial: (i128, i128, i128, u32),
+    ) {
+        assert_eq!(client.balance(owner), initial.0);
+        assert_eq!(client.balance(recipient), initial.1);
+        assert_eq!(client.allowance(owner, spender), initial.2);
+        assert_eq!(env.ledger().sequence(), initial.3);
+    }
+
+    for runner in ["behavioral", "authorization"] {
+        for duplicate in 0..3 {
+            let env = Env::default();
+            env.mock_all_auths();
+            env.ledger()
+                .with_mut(|ledger| ledger.sequence_number = 1_000);
+            let owner = Address::generate(&env);
+            let recipient = if duplicate == 0 {
+                owner.clone()
+            } else {
+                Address::generate(&env)
+            };
+            let spender = match duplicate {
+                1 => owner.clone(),
+                2 => recipient.clone(),
+                _ => Address::generate(&env),
+            };
+            let token_id = env.register(ReferenceSep41Token, ());
+            let client = ReferenceSep41TokenClient::new(&env, &token_id);
+            client.mint(&owner, &1_000);
+            let initial = (
+                client.balance(&owner),
+                client.balance(&recipient),
+                client.allowance(&owner, &spender),
+                env.ledger().sequence(),
+            );
+
+            let report = if runner == "behavioral" {
+                SorobanHostRunner::run_behavioral_suite(
+                    &env,
+                    "duplicate actors",
+                    &token_id,
+                    &owner,
+                    &recipient,
+                    &spender,
+                )
+            } else {
+                SorobanHostRunner::run_auth_enforcement_suite(
+                    &env,
+                    "duplicate actors",
+                    &token_id,
+                    &owner,
+                    &recipient,
+                    &spender,
+                )
+            };
+            assert_setup_error(report);
+            assert_unchanged(&env, &client, &owner, &recipient, &spender, initial);
+        }
+
+        for invalid_ledger in [0, u32::MAX - 50] {
+            let env = Env::default();
+            env.mock_all_auths();
+            env.ledger()
+                .with_mut(|ledger| ledger.sequence_number = 1_000);
+            let owner = Address::generate(&env);
+            let recipient = Address::generate(&env);
+            let spender = Address::generate(&env);
+            let token_id = env.register(ReferenceSep41Token, ());
+            let client = ReferenceSep41TokenClient::new(&env, &token_id);
+            client.mint(&owner, &1_000);
+            let initial = (
+                client.balance(&owner),
+                client.balance(&recipient),
+                client.allowance(&owner, &spender),
+                env.ledger().sequence(),
+            );
+            env.ledger()
+                .with_mut(|ledger| ledger.sequence_number = invalid_ledger);
+
+            let report = if runner == "behavioral" {
+                SorobanHostRunner::run_behavioral_suite(
+                    &env,
+                    "invalid ledger",
+                    &token_id,
+                    &owner,
+                    &recipient,
+                    &spender,
+                )
+            } else {
+                SorobanHostRunner::run_auth_enforcement_suite(
+                    &env,
+                    "invalid ledger",
+                    &token_id,
+                    &owner,
+                    &recipient,
+                    &spender,
+                )
+            };
+            assert_setup_error(report);
+            assert_eq!(env.ledger().sequence(), invalid_ledger);
+            env.ledger()
+                .with_mut(|ledger| ledger.sequence_number = initial.3);
+            assert_unchanged(&env, &client, &owner, &recipient, &spender, initial);
+        }
+
+        for invalid_state in ["recipient balance", "initial allowance"] {
+            let env = Env::default();
+            env.mock_all_auths();
+            env.ledger()
+                .with_mut(|ledger| ledger.sequence_number = 1_000);
+            let owner = Address::generate(&env);
+            let recipient = Address::generate(&env);
+            let spender = Address::generate(&env);
+            let token_id = env.register(ReferenceSep41Token, ());
+            let client = ReferenceSep41TokenClient::new(&env, &token_id);
+            client.mint(&owner, &1_000);
+            if invalid_state == "recipient balance" {
+                client.mint(&recipient, &1);
+            } else {
+                client.approve(&owner, &spender, &1, &1_050);
+            }
+            let initial = (
+                client.balance(&owner),
+                client.balance(&recipient),
+                client.allowance(&owner, &spender),
+                env.ledger().sequence(),
+            );
+
+            let report = if runner == "behavioral" {
+                SorobanHostRunner::run_behavioral_suite(
+                    &env,
+                    invalid_state,
+                    &token_id,
+                    &owner,
+                    &recipient,
+                    &spender,
+                )
+            } else {
+                SorobanHostRunner::run_auth_enforcement_suite(
+                    &env,
+                    invalid_state,
+                    &token_id,
+                    &owner,
+                    &recipient,
+                    &spender,
+                )
+            };
+            assert_setup_error(report);
+            assert_unchanged(&env, &client, &owner, &recipient, &spender, initial);
+        }
+    }
+
+    for colliding_actor in 0..3 {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger()
+            .with_mut(|ledger| ledger.sequence_number = 1_000);
+        let owner = Address::generate(&env);
+        let recipient = Address::generate(&env);
+        let spender = Address::generate(&env);
+        let token_id = env.register(ReferenceSep41Token, ());
+        let client = ReferenceSep41TokenClient::new(&env, &token_id);
+        client.mint(&owner, &1_000);
+        let colliding_address = match colliding_actor {
+            0 => owner.clone(),
+            1 => recipient.clone(),
+            _ => spender.clone(),
+        };
+        let muxed_recipient = MuxedAddress::new(colliding_address, 42);
+        let initial = (
+            client.balance(&owner),
+            client.balance(&recipient),
+            client.allowance(&owner, &spender),
+            env.ledger().sequence(),
+        );
+
+        let report = SorobanHostRunner::run_behavioral_suite_with_muxed(
+            &env,
+            "muxed actor collision",
+            &token_id,
+            &owner,
+            &recipient,
+            &spender,
+            &muxed_recipient,
+            true,
+        );
+        assert_setup_error(report);
+        assert_unchanged(&env, &client, &owner, &recipient, &spender, initial);
+    }
+}
+
+#[test]
 fn auth_suite_overrides_prior_mock_all_auths_and_still_catches_missing_auth() {
     use sepcheck41::{
         MissingAuthToken, MissingAuthTokenClient, OverallVerdict, ReferenceSep41Token,

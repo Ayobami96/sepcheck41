@@ -116,6 +116,8 @@ After repeating provisioning in a fresh environment, use `run_auth_enforcement_s
 
 To compare your provisioned token directly against a local Stellar Asset Contract v2 on standard transfer, trustline deauthorization, issuer clawback, and allowance expiration, call `SacParityRunner::run_against_custom_contract(&env, "my token", &token_id, &owner)` in a fresh protocol-30 (`protocol >= 29`) environment with `env.mock_all_auths()` and an owner balance of at least 500 base units.
 
+For the detailed scenario expectations, SAC error codes, and expired-allowance diagnostics, see the [SAC parity guide](SAC_PARITY_GUIDE.md). A runnable example that exercises behavioral, authorization, and SAC parity checks against a custom token is available with `cargo run --locked --example custom_token_conformance`.
+
 Check the report verdict before reading per-case results. `HARNESS-EXECUTION` with a `setup:` detail identifies invalid preconditions. An unobservable required read during execution also returns `EXECUTION_ERROR`. A completed case that contradicts its assertion produces a requirement-labelled `FAIL`. Print or save `to_json()` when using the verdict as a CI gate.
 
 For GitHub Actions examples, exit-code handling, and SARIF uploads, see the [CI integration guide](CI_INTEGRATION.md).
