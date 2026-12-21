@@ -179,3 +179,71 @@ impl ReferenceTokenWasm {
         String::from_str(&env, "RWASM")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::{Address as _, Ledger as _};
+
+    fn setup() -> (Env, ReferenceTokenWasmClient<'static>) {
+        let env = Env::default();
+        let contract_id = env.register(ReferenceTokenWasm, ());
+        let client = ReferenceTokenWasmClient::new(&env, &contract_id);
+        (env, client)
+    }
+
+    #[test]
+    fn metadata_and_initial_balances_match_defaults() {
+        let (env, client) = setup();
+        let alice = Address::generate(&env);
+        let spender = Address::generate(&env);
+
+        assert_eq!(client.decimals(), 7);
+        assert_eq!(
+            client.name(),
+            String::from_str(&env, "Reference WASM SEP-41")
+        );
+        assert_eq!(client.symbol(), String::from_str(&env, "RWASM"));
+        assert_eq!(client.balance(&alice), 0);
+        assert_eq!(client.allowance(&alice, &spender), 0);
+    }
+
+    #[test]
+    fn approve_respects_live_until_ledger_boundary() {
+        let (env, client) = setup();
+        env.mock_all_auths();
+        env.ledger().set_sequence_number(10);
+
+        let alice = Address::generate(&env);
+        let spender = Address::generate(&env);
+
+        client.approve(&alice, &spender, &250, &15);
+
+        env.ledger().set_sequence_number(15);
+        assert_eq!(client.allowance(&alice, &spender), 250);
+
+        env.ledger().set_sequence_number(16);
+        assert_eq!(client.allowance(&alice, &spender), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "negative amount")]
+    fn approve_rejects_negative_amount() {
+        let (env, client) = setup();
+        env.mock_all_auths();
+        let alice = Address::generate(&env);
+        let spender = Address::generate(&env);
+        client.approve(&alice, &spender, &-1, &10);
+    }
+
+    #[test]
+    #[should_panic(expected = "live_until_ledger less than current ledger")]
+    fn approve_rejects_past_live_until_ledger_for_positive_amount() {
+        let (env, client) = setup();
+        env.mock_all_auths();
+        env.ledger().set_sequence_number(20);
+        let alice = Address::generate(&env);
+        let spender = Address::generate(&env);
+        client.approve(&alice, &spender, &100, &19);
+    }
+}

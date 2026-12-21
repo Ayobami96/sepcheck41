@@ -992,4 +992,138 @@ mod tests {
         assert_eq!(parsed_claw.kind, Sep41EventKind::Clawback);
         assert_eq!(parsed_claw.amount, 120);
     }
+
+    #[test]
+    fn validate_mint_and_transfer_event_rejects_mismatches() {
+        let env = Env::default();
+        let from = Address::generate(&env);
+        let to = Address::generate(&env);
+        let other = Address::generate(&env);
+        let symbol = |name: &str| ScVal::Symbol(ScSymbol(name.try_into().unwrap()));
+
+        // validate_mint_event mismatch cases
+        let mint_event = ContractEvent {
+            type_: ContractEventType::Contract,
+            body: ContractEventBody::V0(ContractEventV0 {
+                topics: vec![symbol("mint"), address_to_scval(&env, &to)]
+                    .try_into()
+                    .unwrap(),
+                data: ScVal::I128(Int128Parts { hi: 0, lo: 42 }),
+            }),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_mint_event(&env, std::slice::from_ref(&mint_event), &other, 42),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_mint_event(&env, std::slice::from_ref(&mint_event), &to, 99),
+            Err(EventError::Invalid(_))
+        ));
+
+        let mint_wrong_topics = ContractEvent {
+            type_: ContractEventType::Contract,
+            body: ContractEventBody::V0(ContractEventV0 {
+                topics: vec![symbol("mint")].try_into().unwrap(),
+                data: ScVal::I128(Int128Parts { hi: 0, lo: 42 }),
+            }),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_mint_event(&env, &[mint_wrong_topics], &to, 42),
+            Err(EventError::Invalid(_))
+        ));
+
+        let mint_missing_amount_map = ContractEvent {
+            type_: ContractEventType::Contract,
+            body: ContractEventBody::V0(ContractEventV0 {
+                topics: vec![symbol("mint"), address_to_scval(&env, &to)]
+                    .try_into()
+                    .unwrap(),
+                data: ScVal::Map(Some(
+                    vec![ScMapEntry {
+                        key: symbol("other"),
+                        val: ScVal::I128(Int128Parts { hi: 0, lo: 42 }),
+                    }]
+                    .try_into()
+                    .unwrap(),
+                )),
+            }),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_mint_event(&env, &[mint_missing_amount_map], &to, 42),
+            Err(EventError::Invalid(_))
+        ));
+
+        // validate_transfer_event mismatch cases
+        let map_transfer = transfer_event(&env, &from, &to, Some(ScVal::U64(7)));
+        assert!(matches!(
+            validate_transfer_event(
+                &env,
+                std::slice::from_ref(&map_transfer),
+                &other,
+                &to,
+                42,
+                Some(7)
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_transfer_event(
+                &env,
+                std::slice::from_ref(&map_transfer),
+                &from,
+                &other,
+                42,
+                Some(7)
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_transfer_event(
+                &env,
+                std::slice::from_ref(&map_transfer),
+                &from,
+                &to,
+                99,
+                Some(7)
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_transfer_event(&env, &[map_transfer], &from, &to, 42, Some(8)),
+            Err(EventError::Invalid(_))
+        ));
+
+        let scalar_transfer = ContractEvent {
+            type_: ContractEventType::Contract,
+            body: ContractEventBody::V0(ContractEventV0 {
+                topics: vec![
+                    symbol("transfer"),
+                    address_to_scval(&env, &from),
+                    address_to_scval(&env, &to),
+                ]
+                .try_into()
+                .unwrap(),
+                data: ScVal::I128(Int128Parts { hi: 0, lo: 42 }),
+            }),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_transfer_event(
+                &env,
+                std::slice::from_ref(&scalar_transfer),
+                &from,
+                &to,
+                99,
+                None
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_transfer_event(&env, &[scalar_transfer], &from, &to, 42, Some(7)),
+            Err(EventError::Invalid(_))
+        ));
+    }
 }
